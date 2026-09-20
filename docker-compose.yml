@@ -1,0 +1,13 @@
+# Entorno LOCAL
+services:
+  api:
+    build: .
+    ports:
+      - "8030:8000"
+    environment:
+      VISION_ENVIRONMENT: local
+      VISION_DETECTOR_BACKEND: ${VISION_DETECTOR_BACKEND:-classic}
+      VISION_ONNX_MODEL_PATH: models/defectos.onnx
+    volumes:
+      - ./models:/app/models:ro
+    restart: unless-stopped

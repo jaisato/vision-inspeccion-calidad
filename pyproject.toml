@@ -1,0 +1,18 @@
+[project]
+name = "vision-inspeccion-calidad"
+version = "1.0.0"
+description = "Deteccion de defectos superficiales para control de calidad industrial"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]

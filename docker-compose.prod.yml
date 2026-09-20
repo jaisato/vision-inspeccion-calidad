@@ -1,0 +1,34 @@
+# PRODUCCION (VPS netcup)
+services:
+  api:
+    image: ghcr.io/${GITHUB_OWNER:?definir}/vision-inspeccion-calidad:${TAG:-latest}
+    ports:
+      - "127.0.0.1:8030:8000"
+    environment:
+      VISION_ENVIRONMENT: production
+      VISION_DETECTOR_BACKEND: ${VISION_DETECTOR_BACKEND:-classic}
+      VISION_ONNX_MODEL_PATH: models/defectos.onnx
+    volumes:
+      - ./models:/app/models:ro
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    deploy:
+      resources:
+        limits: { memory: 1g }
+
+  caddy:
+    image: caddy:2.8
+    ports:
+      - "${VPN_BIND_IP:-0.0.0.0}:443:443"
+      - "${VPN_BIND_IP:-0.0.0.0}:80:80"
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  caddy-data:
