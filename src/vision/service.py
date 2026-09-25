@@ -86,7 +86,11 @@ class InspectionService:
                 f"{self.settings.max_minor_defects})",
             )
         if detections:
-            return "apto", f"{len(majors)} defecto(s) grave(s) y {len(minors)} leve(s) permitidos por la política"
+            return (
+                "apto",
+                f"{len(majors)} defecto(s) grave(s) y {len(minors)} leve(s) "
+                "permitidos por la política",
+            )
         return "apto", "Sin defectos detectados"
 
 
