@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     major_length_px: int = 80
 
     max_upload_mb: int = 10
+    # Tope de ancho x alto, leido de la cabecera antes de decodificar (bombas de descompresion)
+    max_image_pixels: int = 40_000_000
 
 
 @lru_cache

@@ -12,15 +12,29 @@ from fastapi.responses import StreamingResponse
 
 from vision import __version__
 from vision.config import Settings, get_settings
+from vision.image_header import read_image_size
 from vision.logging_conf import configure_logging
 from vision.service import InspectionService, annotate, build_detector
 
+_UNSUPPORTED_IMAGE = "No se pudo decodificar la imagen (formatos: png/jpg/bmp/tiff)"
 
-def _decode_image(content: bytes) -> np.ndarray:
+
+def _decode_image(content: bytes, max_pixels: int) -> np.ndarray:
+    # Dimensiones leidas de la cabecera ANTES de decodificar: un fichero de pocos KB
+    # puede expandirse a un bitmap de cientos de MB (bomba de descompresion).
+    size = read_image_size(content)
+    if size is None:
+        raise HTTPException(415, _UNSUPPORTED_IMAGE)
+    width, height = size
+    if width * height > max_pixels:
+        raise HTTPException(413, f"Imagen de {width}x{height} px > {max_pixels} px")
     array = np.frombuffer(content, dtype=np.uint8)
-    image = cv2.imdecode(array, cv2.IMREAD_GRAYSCALE)
+    try:
+        image = cv2.imdecode(array, cv2.IMREAD_GRAYSCALE)
+    except cv2.error:  # p. ej. un lado > 2^20 px, limite interno de OpenCV
+        image = None
     if image is None:
-        raise HTTPException(415, "No se pudo decodificar la imagen (formatos: png/jpg/bmp/tiff)")
+        raise HTTPException(415, _UNSUPPORTED_IMAGE)
     return image
 
 
@@ -46,12 +60,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     async def _read_image(settings: Settings, file: UploadFile) -> np.ndarray:
-        content = await file.read()
-        if len(content) > settings.max_upload_mb * 1024 * 1024:
+        max_bytes = settings.max_upload_mb * 1024 * 1024
+        content = await file.read(max_bytes + 1)  # nunca carga en memoria mas del limite
+        if len(content) > max_bytes:
             raise HTTPException(413, f"Imagen > {settings.max_upload_mb} MB")
         if not content:
             raise HTTPException(422, "Fichero vacio")
-        return _decode_image(content)
+        return _decode_image(content, settings.max_image_pixels)
 
     @app.get("/health", tags=["sistema"])
     def health(request: Request):
