@@ -1,5 +1,13 @@
 import io
+import struct
+import zlib
 
+import cv2
+import pytest
+from fastapi.testclient import TestClient
+
+from vision.api.main import create_app
+from vision.config import Settings
 from vision.synthetic import encode_png, generate_sample
 
 
@@ -58,3 +66,50 @@ def test_stats_acumula(client):
     stats = client.get("/stats").json()
     assert stats["inspected"] >= 2
     assert 0.0 <= stats["rejection_rate"] <= 1.0
+
+
+def _png_header(width: int, height: int) -> bytes:
+    """Firma + chunk IHDR de un PNG que declara esas dimensiones, sin datos de imagen."""
+    ihdr = b"IHDR" + struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + ihdr + struct.pack(">I", zlib.crc32(ihdr))
+
+
+def _prohibir_decodificar(monkeypatch):
+    def imdecode(*args, **kwargs):
+        raise AssertionError("la imagen no debe llegar a decodificarse")
+
+    monkeypatch.setattr(cv2, "imdecode", imdecode)
+
+
+def test_bomba_de_descompresion_413_sin_decodificar(client, monkeypatch):
+    _prohibir_decodificar(monkeypatch)
+    resp = _upload(client, "/inspect", _png_header(30_000, 30_000))  # 33 bytes -> 900 MP
+    assert resp.status_code == 413
+    assert "30000x30000" in resp.json()["detail"]
+
+
+@pytest.mark.parametrize(("max_pixels", "status"), [(256 * 256, 200), (256 * 256 - 1, 413)])
+def test_limite_de_pixeles_configurable(max_pixels, status):
+    payload = encode_png(generate_sample("ok", seed=61)[0])  # 256 x 256 px
+    app = create_app(Settings(environment="test", max_image_pixels=max_pixels))
+    with TestClient(app) as c:
+        assert _upload(c, "/inspect", payload).status_code == status
+
+
+def test_formato_no_aceptado_415_sin_decodificar(client, monkeypatch):
+    _prohibir_decodificar(monkeypatch)
+    resp = _upload(client, "/inspect", b"P5\n30000 30000\n255\n")  # PGM que OpenCV abriria
+    assert resp.status_code == 415
+
+
+def test_lado_por_encima_del_limite_de_opencv_415(client):
+    # 2^21 x 1 px cabe en el tope de pixeles, pero cv2.imdecode lanza cv2.error
+    bmp = b"BM" + struct.pack("<IHHI", 54, 0, 0, 54)
+    bmp += struct.pack("<IiiHHIIiiII", 40, 2**21, 1, 1, 24, 0, 0, 0, 0, 0, 0)
+    assert _upload(client, "/inspect", bmp).status_code == 415
+
+
+def test_fichero_mayor_que_el_limite_413():
+    app = create_app(Settings(environment="test", max_upload_mb=1))
+    with TestClient(app) as c:
+        assert _upload(c, "/inspect", b"\x00" * (1024 * 1024 + 1)).status_code == 413

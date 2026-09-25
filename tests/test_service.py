@@ -67,7 +67,9 @@ def test_annotate_devuelve_bgr():
 
 def test_major_defect_is_not_reported_as_minor_when_rejection_disabled():
     import numpy as np
-    result = _service([_det("major")], reject_on_major=False).inspect(np.zeros((32, 32), dtype=np.uint8))
+    result = _service([_det("major")], reject_on_major=False).inspect(
+        np.zeros((32, 32), dtype=np.uint8)
+    )
     assert result.decision == "apto"
     assert "1 defecto(s) grave(s)" in result.reason
     assert "0 leve(s)" in result.reason
