@@ -75,8 +75,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # /health ni las peticiones concurrentes mientras se procesa una imagen grande.
         return await run_in_threadpool(_decode_image, content, settings.max_image_pixels)
 
+    # async (no bloquea): si fuese sync, Starlette lo despacharia por el mismo pool de
+    # hilos que la inferencia y con el pool lleno el healthcheck de Docker caducaria.
     @app.get("/health", tags=["sistema"])
-    def health(request: Request):
+    async def health(request: Request):
         return {
             "status": "ok",
             "version": __version__,
@@ -85,7 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.get("/stats", tags=["sistema"])
-    def stats(request: Request):
+    async def stats(request: Request):
         counters = request.app.state.counters
         rate = counters["rejected"] / counters["inspected"] if counters["inspected"] else 0.0
         return {**counters, "rejection_rate": round(rate, 4)}
