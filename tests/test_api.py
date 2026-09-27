@@ -113,3 +113,24 @@ def test_fichero_mayor_que_el_limite_413():
     app = create_app(Settings(environment="test", max_upload_mb=1))
     with TestClient(app) as c:
         assert _upload(c, "/inspect", b"\x00" * (1024 * 1024 + 1)).status_code == 413
+
+
+def test_inspeccion_se_ejecuta_fuera_del_event_loop(client):
+    import asyncio
+
+    service = client.app.state.service
+    original = service.inspect
+    en_event_loop = []
+
+    def inspect(image):
+        try:
+            asyncio.get_running_loop()
+            en_event_loop.append(True)
+        except RuntimeError:
+            en_event_loop.append(False)
+        return original(image)
+
+    service.inspect = inspect
+    img, _ = generate_sample("ok", seed=61)
+    assert _upload(client, "/inspect", encode_png(img)).status_code == 200
+    assert en_event_loop == [False]
