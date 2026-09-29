@@ -113,3 +113,58 @@ def test_fichero_mayor_que_el_limite_413():
     app = create_app(Settings(environment="test", max_upload_mb=1))
     with TestClient(app) as c:
         assert _upload(c, "/inspect", b"\x00" * (1024 * 1024 + 1)).status_code == 413
+
+
+def test_inspeccion_se_ejecuta_fuera_del_event_loop(client):
+    import asyncio
+
+    service = client.app.state.service
+    original = service.inspect
+    en_event_loop = []
+
+    def inspect(image):
+        try:
+            asyncio.get_running_loop()
+            en_event_loop.append(True)
+        except RuntimeError:
+            en_event_loop.append(False)
+        return original(image)
+
+    service.inspect = inspect
+    img, _ = generate_sample("ok", seed=61)
+    assert _upload(client, "/inspect", encode_png(img)).status_code == 200
+    assert en_event_loop == [False]
+
+
+def test_health_responde_con_el_pool_de_hilos_ocupado():
+    """/health no compite con la inferencia por el pool de hilos de AnyIO."""
+    import threading
+
+    import anyio.to_thread
+
+    with TestClient(create_app(Settings(environment="test"))) as c:
+        # Un solo hilo en el pool: una inspeccion en curso lo ocupa por completo.
+        c.portal.call(
+            lambda: setattr(anyio.to_thread.current_default_thread_limiter(), "total_tokens", 1)
+        )
+        service = c.app.state.service
+        original = service.inspect
+        started, release = threading.Event(), threading.Event()
+        timed_out = []
+
+        def inspect(image):
+            started.set()
+            timed_out.append(not release.wait(5))
+            return original(image)
+
+        service.inspect = inspect
+        img, _ = generate_sample("ok", seed=62)
+        worker = threading.Thread(target=_upload, args=(c, "/inspect", encode_png(img)))
+        worker.start()
+        try:
+            assert started.wait(5)
+            assert c.get("/health").status_code == 200
+        finally:
+            release.set()
+            worker.join()
+        assert timed_out == [False]

@@ -42,7 +42,7 @@ class OnnxYoloDetector:
         blob = blob.transpose(2, 0, 1)[None]  # NCHW
 
         output = self.session.run(None, {self.input_name: blob})[0]
-        preds = np.squeeze(output).T  # (num_boxes, 4 + num_classes)
+        preds = output[0].T  # (1, 4 + num_classes, num_boxes) -> (num_boxes, 4 + num_classes)
 
         boxes, scores, class_ids = [], [], []
         scale_x, scale_y = w0 / self.input_size, h0 / self.input_size
@@ -52,10 +52,16 @@ class OnnxYoloDetector:
             score = float(class_scores[class_id])
             if score < self.conf_threshold:
                 continue
-            cx, cy, w, h = row[:4]
-            x = int((cx - w / 2) * scale_x)
-            y = int((cy - h / 2) * scale_y)
-            boxes.append([x, y, int(w * scale_x), int(h * scale_y)])
+            cx, cy, w, h = (float(v) for v in row[:4])
+            # Las cajas de YOLO pueden salirse del lienzo: se recortan a la imagen original
+            # para no devolver coordenadas negativas ni areas fuera de la pieza.
+            x1 = min(max((cx - w / 2) * scale_x, 0.0), w0)
+            y1 = min(max((cy - h / 2) * scale_y, 0.0), h0)
+            x2 = min(max((cx + w / 2) * scale_x, 0.0), w0)
+            y2 = min(max((cy + h / 2) * scale_y, 0.0), h0)
+            if x2 - x1 < 1 or y2 - y1 < 1:
+                continue
+            boxes.append([int(x1), int(y1), int(x2 - x1), int(y2 - y1)])
             scores.append(score)
             class_ids.append(class_id)
 

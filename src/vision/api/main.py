@@ -9,6 +9,7 @@ import cv2
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from vision import __version__
 from vision.config import Settings, get_settings
@@ -36,6 +37,10 @@ def _decode_image(content: bytes, max_pixels: int) -> np.ndarray:
     if image is None:
         raise HTTPException(415, _UNSUPPORTED_IMAGE)
     return image
+
+
+def _encode_annotated(image: np.ndarray, detections) -> tuple[bool, np.ndarray]:
+    return cv2.imencode(".png", annotate(image, detections))
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -66,10 +71,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(413, f"Imagen > {settings.max_upload_mb} MB")
         if not content:
             raise HTTPException(422, "Fichero vacio")
-        return _decode_image(content, settings.max_image_pixels)
+        # Decodificar y detectar es CPU intensivo: fuera del event loop para no bloquear
+        # /health ni las peticiones concurrentes mientras se procesa una imagen grande.
+        return await run_in_threadpool(_decode_image, content, settings.max_image_pixels)
 
+    # async (no bloquea): si fuese sync, Starlette lo despacharia por el mismo pool de
+    # hilos que la inferencia y con el pool lleno el healthcheck de Docker caducaria.
     @app.get("/health", tags=["sistema"])
-    def health(request: Request):
+    async def health(request: Request):
         return {
             "status": "ok",
             "version": __version__,
@@ -78,7 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.get("/stats", tags=["sistema"])
-    def stats(request: Request):
+    async def stats(request: Request):
         counters = request.app.state.counters
         rate = counters["rejected"] / counters["inspected"] if counters["inspected"] else 0.0
         return {**counters, "rejection_rate": round(rate, 4)}
@@ -86,7 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.post("/inspect", tags=["inspeccion"])
     async def inspect(request: Request, file: UploadFile):
         image = await _read_image(settings, file)
-        result = request.app.state.service.inspect(image)
+        result = await run_in_threadpool(request.app.state.service.inspect, image)
         counters = request.app.state.counters
         counters["inspected"] += 1
         if result.decision == "rechazado":
@@ -97,9 +106,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def inspect_annotated(request: Request, file: UploadFile):
         """Devuelve la imagen PNG con las detecciones dibujadas (depuracion/HMI)."""
         image = await _read_image(settings, file)
-        result = request.app.state.service.inspect(image)
-        canvas = annotate(image, result.detections)
-        ok, buffer = cv2.imencode(".png", canvas)
+        result = await run_in_threadpool(request.app.state.service.inspect, image)
+        ok, buffer = await run_in_threadpool(_encode_annotated, image, result.detections)
         if not ok:
             raise HTTPException(500, "Error codificando la imagen anotada")
         headers = {
