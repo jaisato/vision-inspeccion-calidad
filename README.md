@@ -103,7 +103,7 @@ Cobertura: generador sintético (determinismo, verdad-terreno, PNG válido), **d
 
 ## 🔁 CI/CD (GitHub Actions)
 
-- **`ci.yml`**: `ruff` + `pytest` + build Docker en cada push/PR.
+- **`ci.yml`**: en cada push/PR invoca el workflow reutilizable [`python-ci`](https://github.com/jaisato/.github/blob/main/.github/workflows/python-ci.yml) de `jaisato/.github`: `ruff` + `pytest` + build Docker de validación. El fichero solo contiene las entradas propias del repo (versión de Python, comando de instalación, flags).
 - **`deploy.yml`** (tag `vX.Y.Z`): build+push a **GHCR** → túnel **WireGuard** → SSH al VPS de netcup → despliegue con smoke test y rollback (`deploy/scripts/deploy.sh`).
 
 ## 🏭 Despliegue a producción (VPS netcup + VPN)
