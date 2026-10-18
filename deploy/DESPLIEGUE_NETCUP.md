@@ -119,8 +119,8 @@ Configura en *Settings -> Secrets and variables -> Actions*:
 | Accion              | Comando                                                                 |
 |---------------------|-------------------------------------------------------------------------|
 | Desplegar version   | `git tag v1.2.0 && git push --tags` (todo lo demas es automatico)       |
-| Despliegue manual   | `TAG=v1.2.0 ./deploy/scripts/deploy.sh` en `/opt/vision-inspeccion-calidad`           |
-| Rollback            | `TAG=$(cat .last_tag) ./deploy/scripts/deploy.sh`                       |
+| Despliegue manual   | `TAG=1.2.0 ./deploy/scripts/deploy.sh` en `/opt/vision-inspeccion-calidad` (se acepta `v1.2.0`) |
+| Rollback            | `TAG=$(cat .prev_tag) ./deploy/scripts/deploy.sh` (`.last_tag` es la version en marcha) |
 | Logs                | `docker compose -f docker-compose.prod.yml logs -f --tail 100`          |
 | Estado              | `docker compose -f docker-compose.prod.yml ps`                          |
 | Backup de volumenes | `docker run --rm -v <vol>:/v -v /backup:/b alpine tar czf /b/vol.tgz /v`|

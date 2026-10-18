@@ -13,6 +13,7 @@ mlruns/
 
 
 .last_tag
+.prev_tag
 
 # Windows alternate data streams left by file copies
 *:Zone.Identifier

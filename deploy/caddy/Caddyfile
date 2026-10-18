@@ -4,6 +4,12 @@
 
 :443 {
     tls internal
+    # Tope del cuerpo antes de llegar a la API: Starlette vuelca a disco el multipart
+    # entero antes de que el endpoint aplique VISION_MAX_UPLOAD_MB (10 MB por defecto).
+    # Margen para las cabeceras del multipart; subirlo si se sube ese limite.
+    request_body {
+        max_size 11MB
+    }
     encode gzip
     reverse_proxy api:8000
 }
