@@ -3,7 +3,7 @@
 # Script de despliegue ejecutado EN el VPS por GitHub Actions (o a mano).
 # Uso:  TAG=v1.0.0 ./deploy/scripts/deploy.sh
 # Estrategia: pull de la nueva imagen -> up -d -> verificacion -> limpieza.
-# El tag anterior queda registrado en .last_tag para poder hacer rollback.
+# El tag desplegado queda en .last_tag y el anterior en .prev_tag (rollback manual).
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -12,6 +12,9 @@ TAG="${TAG:-latest}"
 COMPOSE="docker compose -f docker-compose.prod.yml"
 
 if [ -f .env ]; then set -a; . ./.env; set +a; fi
+# docker/metadata-action publica las versiones sin la "v" del tag de git
+# (v1.2.0 -> imagen :1.2.0): TAG=v1.2.0 hacia un pull de una imagen inexistente.
+if [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then TAG="${TAG#v}"; fi
 export TAG
 
 PREV="$(cat .last_tag 2>/dev/null || echo '')"
@@ -73,6 +76,8 @@ if ! $COMPOSE up -d --remove-orphans || ! wait_healthy; then
   exit 1
 fi
 
+# .prev_tag: la version a la que volver a mano; .last_tag es la que queda en marcha.
+if [ -n "$PREV" ] && [ "$PREV" != "$TAG" ]; then echo "$PREV" > .prev_tag; fi
 echo "$TAG" > .last_tag
 docker image prune -f > /dev/null
 echo ">> Despliegue de ${TAG} completado"
