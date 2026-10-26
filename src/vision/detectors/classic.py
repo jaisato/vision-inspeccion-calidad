@@ -57,9 +57,14 @@ class ClassicDetector:
             elongation = max(rw, rh) / max(min(rw, rh), 1.0)
             defect_type = "scratch" if elongation >= 3.0 else "pit"
 
-            contour_mask = np.zeros_like(gray)
-            cv2.drawContours(contour_mask, [contour], -1, 255, -1)
-            mean_contrast = float(cv2.mean(diff, mask=contour_mask)[0])
+            # Contraste medio dentro del contorno, calculado solo sobre su bbox. Con una
+            # mascara del tamano de la imagen por contorno, el coste era contornos x
+            # pixeles: una imagen ruidosa de 40 MP (el maximo admitido) con miles de
+            # contornos ocupaba la CPU durante minutos. El resultado es identico.
+            contour_mask = np.zeros((h, w), dtype=np.uint8)
+            cv2.drawContours(contour_mask, [contour], -1, 255, -1, offset=(-x, -y))
+            roi = diff[y : y + h, x : x + w]
+            mean_contrast = float(cv2.mean(roi, mask=contour_mask)[0])
             confidence = float(np.clip(mean_contrast / 60.0, 0.05, 0.99))
 
             is_major = area >= self.major_area_px or max(rw, rh) >= self.major_length_px
