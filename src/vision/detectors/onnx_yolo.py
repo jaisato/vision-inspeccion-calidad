@@ -65,7 +65,14 @@ class OnnxYoloDetector:
             scores.append(score)
             class_ids.append(class_id)
 
-        keep = cv2.dnn.NMSBoxes(boxes, scores, self.conf_threshold, self.iou_threshold)
+        if not boxes:
+            return []
+        # NMS por clase, como el predict de Ultralytics (agnostic_nms=False). Con
+        # NMSBoxes, que ignora la clase, una picadura dentro de un arañazo (cajas
+        # solapadas) eliminaba a la de menor confianza y el defecto desaparecia.
+        keep = cv2.dnn.NMSBoxesBatched(
+            boxes, scores, class_ids, self.conf_threshold, self.iou_threshold
+        )
         detections: list[Detection] = []
         for i in np.array(keep).flatten() if len(keep) else []:
             x, y, w, h = boxes[i]
