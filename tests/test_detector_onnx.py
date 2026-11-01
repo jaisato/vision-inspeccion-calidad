@@ -40,3 +40,16 @@ def test_sin_predicciones_por_encima_del_umbral():
         np.zeros((64, 64), dtype=np.uint8)
     )
     assert detections == []
+
+
+def test_nms_por_clase_conserva_defectos_distintos_solapados():
+    # Una picadura dentro de un arañazo: misma zona, clases distintas.
+    rows = [[320, 320, 200, 40, 0.9, 0.05], [320, 320, 190, 38, 0.05, 0.6]]
+    detections = _detector(rows).detect(np.zeros((640, 640), dtype=np.uint8))
+    assert sorted(d.defect_type for d in detections) == ["pit", "scratch"]
+
+
+def test_nms_sigue_eliminando_duplicados_de_la_misma_clase():
+    rows = [[320, 320, 200, 40, 0.9, 0.05], [322, 321, 198, 40, 0.8, 0.05]]
+    detections = _detector(rows).detect(np.zeros((640, 640), dtype=np.uint8))
+    assert [(d.defect_type, d.confidence) for d in detections] == [("scratch", 0.9)]
