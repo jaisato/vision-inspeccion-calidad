@@ -50,6 +50,7 @@ def build_detector(settings: Settings) -> Detector:
             conf_threshold=settings.onnx_conf_threshold,
             iou_threshold=settings.onnx_iou_threshold,
             major_area_px=settings.major_area_px,
+            major_length_px=settings.major_length_px,
         )
     raise ValueError(f"Backend de deteccion desconocido: {settings.detector_backend}")
 
