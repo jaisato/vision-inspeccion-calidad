@@ -23,6 +23,21 @@ import cv2  # noqa: E402
 from vision.synthetic import generate_sample  # noqa: E402
 
 CLASSES = {"scratch": 0, "pit": 1}
+TRAIN_START_SEED = 1000
+VAL_START_SEED = 9000
+
+
+def split_start_seeds(n_train: int) -> tuple[int, int]:
+    """Semilla inicial de train y de val, sin piezas compartidas entre los dos splits.
+
+    Cada imagen sale de `generate_sample(seed=inicio + i)`: dos splits con tramos de
+    semillas solapados comparten piezas identicas. Con los inicios fijos (1000 y 9000)
+    bastaba `--train 8001` para que la ultima pieza de train fuese la primera de val, y
+    cuantas mas, mas validacion sobre imagenes vistas al entrenar (metricas infladas).
+    Val sigue empezando en 9000 mientras quepa, asi que los datasets de siempre no
+    cambian; si no, empieza justo despues de train.
+    """
+    return TRAIN_START_SEED, max(VAL_START_SEED, TRAIN_START_SEED + n_train)
 
 
 def write_split(out: Path, split: str, count: int, start_seed: int) -> None:
@@ -53,8 +68,9 @@ def main() -> None:
     args = parser.parse_args()
 
     out = Path(args.out)
-    write_split(out, "train", args.train, start_seed=1000)
-    write_split(out, "val", args.val, start_seed=9000)
+    train_seed, val_seed = split_start_seeds(args.train)
+    write_split(out, "train", args.train, start_seed=train_seed)
+    write_split(out, "val", args.val, start_seed=val_seed)
     (out / "dataset.yaml").write_text(
         f"path: {out.resolve()}\ntrain: images/train\nval: images/val\n"
         f"names:\n  0: scratch\n  1: pit\n"
