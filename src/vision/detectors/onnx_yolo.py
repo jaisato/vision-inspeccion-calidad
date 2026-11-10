@@ -7,12 +7,27 @@ se exige si el backend se usa.
 
 from __future__ import annotations
 
+import math
+
 import cv2
 import numpy as np
 
 from vision.detectors.base import Detection
 
 CLASS_NAMES = ["scratch", "pit"]
+
+
+def defect_length(defect_type: str, width: int, height: int) -> float:
+    """Largo aproximado del defecto a partir de su caja, para la regla de severidad.
+
+    El detector clasico usa el lado mayor del rectangulo rotado de area minima: el
+    largo de un arañazo o el diametro de una picadura. Con solo la caja alineada a los
+    ejes, un arañazo recto la recorre de esquina a esquina (su largo es la diagonal) y
+    una picadura compacta ocupa la caja entera (su diametro es el lado mayor).
+    """
+    if defect_type == "scratch":
+        return math.hypot(width, height)
+    return float(max(width, height))
 
 
 class OnnxYoloDetector:
@@ -25,6 +40,7 @@ class OnnxYoloDetector:
         conf_threshold: float = 0.35,
         iou_threshold: float = 0.45,
         major_area_px: int = 400,
+        major_length_px: int = 80,
     ) -> None:
         import onnxruntime as ort  # import perezoso
 
@@ -34,6 +50,7 @@ class OnnxYoloDetector:
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
         self.major_area_px = major_area_px
+        self.major_length_px = major_length_px
 
     def detect(self, image: np.ndarray) -> list[Detection]:
         bgr = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if image.ndim == 2 else image
@@ -77,17 +94,23 @@ class OnnxYoloDetector:
         for i in np.array(keep).flatten() if len(keep) else []:
             x, y, w, h = boxes[i]
             area = float(w * h)
+            defect_type = (
+                CLASS_NAMES[class_ids[i]] if class_ids[i] < len(CLASS_NAMES) else "unknown"
+            )
+            # La misma regla que el detector clasico: grave por area O por largo. Solo se
+            # miraba el area, asi que VISION_MAJOR_LENGTH_PX no tenia efecto con este
+            # backend y un arañazo largo y fino pasaba como leve.
+            is_major = (
+                area >= self.major_area_px
+                or defect_length(defect_type, w, h) >= self.major_length_px
+            )
             detections.append(
                 Detection(
-                    defect_type=(
-                        CLASS_NAMES[class_ids[i]]
-                        if class_ids[i] < len(CLASS_NAMES)
-                        else "unknown"
-                    ),
+                    defect_type=defect_type,
                     bbox=(x, y, w, h),
                     area_px=area,
                     confidence=round(scores[i], 3),
-                    severity="major" if area >= self.major_area_px else "minor",
+                    severity="major" if is_major else "minor",
                 )
             )
         return detections
