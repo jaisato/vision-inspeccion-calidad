@@ -15,7 +15,7 @@ Servicio de **visión artificial para control de calidad industrial** (Industria
 | Backend | Cómo funciona | Cuándo usarlo |
 |---|---|---|
 | `classic` (por defecto) | Estimación de fondo por mediana + análisis de anomalías oscuras + geometría de contornos (OpenCV) | Arranque inmediato, sin datos etiquetados, interpretable, ~5 ms/imagen CPU |
-| `onnx` | Modelo YOLO entrenado y exportado a ONNX Runtime | Cuando hay dataset real; mayor recall en defectos complejos |
+| `onnx` | Modelo YOLO entrenado y exportado a ONNX Runtime (entrada en RGB y con letterbox, como la prepara Ultralytics: sin deformar imágenes no cuadradas) | Cuando hay dataset real; mayor recall en defectos complejos |
 
 - **Política de calidad de negocio configurable**: rechazo por defecto grave, tolerancia de N defectos leves (`VISION_MAX_MINOR_DEFECTS`), umbrales de gravedad por área/longitud.
 - **Generador de datos sintéticos** con verdad-terreno: permite testear el detector de forma objetiva y generar datasets YOLO (`scripts/generate_dataset.py`) sin una sola foto real.
