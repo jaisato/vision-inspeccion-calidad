@@ -92,6 +92,7 @@ VISION_DETECTOR_BACKEND=onnx docker compose up -d
 | `VISION_MAJOR_AREA_PX` / `VISION_MAJOR_LENGTH_PX` | `400` / `80` | Umbral de defecto grave |
 | `VISION_MAX_MINOR_DEFECTS` | `2` | Tolerancia de defectos leves |
 | `VISION_MAX_IMAGE_PIXELS` | `40000000` | Máximo de píxeles (ancho × alto, leído de la cabecera antes de decodificar); si se supera → 413 |
+| `VISION_MAX_CONCURRENT_INSPECTIONS` | `2` | Inspecciones a la vez (decodificar + detectar + anotar); las demás esperan turno. Una imagen de 40 Mpx ocupa unos 200 MB mientras se inspecciona |
 
 ## ✅ Tests automatizados
 
