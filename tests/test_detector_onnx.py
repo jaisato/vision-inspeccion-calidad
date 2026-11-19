@@ -126,6 +126,19 @@ def test_el_modelo_recibe_la_imagen_sin_deformar():
     assert np.allclose(blob[0, :, 160:480], 200 / 255.0)
 
 
+def test_el_modelo_recibe_una_imagen_en_color_en_rgb():
+    """OpenCV entrega las imagenes en color en BGR y el modelo se entrena y se exporta en
+    RGB: el rojo tiene que llegarle en el primer canal. La API decodifica en gris, donde
+    el orden no se nota, asi que solo lo ve quien llama al detector con una imagen en color."""
+    det = _detector([[100, 100, 20, 20, 0.1, 0.2]])
+    rojo = np.zeros((64, 64, 3), dtype=np.uint8)
+    rojo[..., 2] = 255  # BGR
+    det.detect(rojo)
+    (blob,) = det.session.feeds[0].values()
+    assert np.allclose(blob[0, 0], 1.0)
+    assert np.allclose(blob[0, 1:], 0.0)
+
+
 def test_las_cajas_de_una_imagen_no_cuadrada_vuelven_a_su_sitio():
     """Una caja de 40x40 en el centro del lienzo es un cuadrado de 20x20 en una imagen de
     320x160 (escala 2 y 160 px de relleno arriba). Con la imagen estirada salia de 20x10."""
