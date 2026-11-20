@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +33,10 @@ class Settings(BaseSettings):
     max_upload_mb: int = 10
     # Tope de ancho x alto, leido de la cabecera antes de decodificar (bombas de descompresion)
     max_image_pixels: int = 40_000_000
+    # Inspecciones a la vez (decodificar + detectar + anotar); las demas esperan turno.
+    # Cada una de max_image_pixels ocupa unos 200 MB: 2 caben de sobra en el 1 GB del
+    # contenedor de produccion.
+    max_concurrent_inspections: int = Field(default=2, ge=1)
 
 
 @lru_cache

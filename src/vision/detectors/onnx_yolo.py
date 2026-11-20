@@ -15,6 +15,29 @@ import numpy as np
 from vision.detectors.base import Detection
 
 CLASS_NAMES = ["scratch", "pit"]
+# Gris con el que Ultralytics rellena el lienzo al hacer letterbox.
+LETTERBOX_FILL = 114
+
+
+def letterbox(image: np.ndarray, size: int) -> tuple[np.ndarray, float, int, int]:
+    """Imagen en un lienzo de size x size sin deformarla, como la prepara Ultralytics.
+
+    Se escala por el lado mayor, conservando la proporcion, y se centra con un relleno
+    gris. Devuelve el lienzo, la escala aplicada y el relleno izquierdo y superior, que
+    es lo que hace falta para llevar las cajas del modelo a la imagen original.
+    """
+    h0, w0 = image.shape[:2]
+    ratio = min(size / h0, size / w0)
+    new_w, new_h = max(1, round(w0 * ratio)), max(1, round(h0 * ratio))
+    if (new_w, new_h) != (w0, h0):
+        image = cv2.resize(image, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
+    pad_x, pad_y = (size - new_w) / 2, (size - new_h) / 2
+    left, right = round(pad_x - 0.1), round(pad_x + 0.1)
+    top, bottom = round(pad_y - 0.1), round(pad_y + 0.1)
+    canvas = cv2.copyMakeBorder(
+        image, top, bottom, left, right, cv2.BORDER_CONSTANT, value=(LETTERBOX_FILL,) * 3
+    )
+    return canvas, ratio, left, top
 
 
 def defect_length(defect_type: str, width: int, height: int) -> float:
@@ -53,16 +76,19 @@ class OnnxYoloDetector:
         self.major_length_px = major_length_px
 
     def detect(self, image: np.ndarray) -> list[Detection]:
-        bgr = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR) if image.ndim == 2 else image
-        h0, w0 = bgr.shape[:2]
-        blob = cv2.resize(bgr, (self.input_size, self.input_size)).astype(np.float32) / 255.0
-        blob = blob.transpose(2, 0, 1)[None]  # NCHW
+        # RGB y letterbox, la entrada con la que Ultralytics entrena y exporta el modelo.
+        # Antes se estiraba la imagen al cuadrado: con una camara de 1920x1080 los
+        # defectos llegaban al modelo deformados (un poro, como una elipse) y las cajas
+        # se reescalaban con dos factores distintos.
+        rgb = cv2.cvtColor(image, cv2.COLOR_GRAY2RGB if image.ndim == 2 else cv2.COLOR_BGR2RGB)
+        h0, w0 = rgb.shape[:2]
+        canvas, ratio, left, top = letterbox(rgb, self.input_size)
+        blob = canvas.astype(np.float32).transpose(2, 0, 1)[None] / 255.0  # NCHW
 
         output = self.session.run(None, {self.input_name: blob})[0]
         preds = output[0].T  # (1, 4 + num_classes, num_boxes) -> (num_boxes, 4 + num_classes)
 
         boxes, scores, class_ids = [], [], []
-        scale_x, scale_y = w0 / self.input_size, h0 / self.input_size
         for row in preds:
             class_scores = row[4:]
             class_id = int(np.argmax(class_scores))
@@ -70,12 +96,13 @@ class OnnxYoloDetector:
             if score < self.conf_threshold:
                 continue
             cx, cy, w, h = (float(v) for v in row[:4])
-            # Las cajas de YOLO pueden salirse del lienzo: se recortan a la imagen original
-            # para no devolver coordenadas negativas ni areas fuera de la pieza.
-            x1 = min(max((cx - w / 2) * scale_x, 0.0), w0)
-            y1 = min(max((cy - h / 2) * scale_y, 0.0), h0)
-            x2 = min(max((cx + w / 2) * scale_x, 0.0), w0)
-            y2 = min(max((cy + h / 2) * scale_y, 0.0), h0)
+            # Del lienzo a la imagen original (sin el relleno y deshaciendo la escala). Las
+            # cajas de YOLO pueden salirse de la pieza o caer en el relleno: se recortan a
+            # la imagen para no devolver coordenadas negativas ni areas fuera de ella.
+            x1 = min(max((cx - w / 2 - left) / ratio, 0.0), w0)
+            y1 = min(max((cy - h / 2 - top) / ratio, 0.0), h0)
+            x2 = min(max((cx + w / 2 - left) / ratio, 0.0), w0)
+            y2 = min(max((cy + h / 2 - top) / ratio, 0.0), h0)
             if x2 - x1 < 1 or y2 - y1 < 1:
                 continue
             boxes.append([int(x1), int(y1), int(x2 - x1), int(y2 - y1)])

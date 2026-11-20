@@ -168,3 +168,43 @@ def test_health_responde_con_el_pool_de_hilos_ocupado():
             release.set()
             worker.join()
         assert timed_out == [False]
+
+
+@pytest.mark.parametrize("tope", [1, 2])
+def test_las_inspecciones_simultaneas_no_pasan_del_tope(tope):
+    """Cada inspeccion de una imagen grande ocupa cientos de MB: sin tope, el pool de
+    AnyIO (40 hilos) dejaba correr a la vez las que llegaran y el OOM tumbaba la API."""
+    import threading
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+
+    settings = Settings(environment="test", max_concurrent_inspections=tope)
+    payload = encode_png(generate_sample("ok", seed=63)[0])
+    with TestClient(create_app(settings)) as c:
+        service = c.app.state.service
+        original = service.inspect
+        candado = threading.Lock()
+        en_curso, maximo = [0], [0]
+
+        def inspect(image):
+            with candado:
+                en_curso[0] += 1
+                maximo[0] = max(maximo[0], en_curso[0])
+            time.sleep(0.2)
+            with candado:
+                en_curso[0] -= 1
+            return original(image)
+
+        service.inspect = inspect
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            rutas = ["/inspect", "/inspect/annotated", "/inspect", "/inspect/annotated"]
+            respuestas = list(pool.map(lambda ruta: _upload(c, ruta, payload), rutas))
+    assert [r.status_code for r in respuestas] == [200] * 4
+    assert maximo[0] == tope
+
+
+def test_el_tope_de_inspecciones_simultaneas_es_al_menos_uno():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        Settings(max_concurrent_inspections=0)
