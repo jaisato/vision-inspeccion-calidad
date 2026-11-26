@@ -7,12 +7,15 @@ se exige si el backend se usa.
 
 from __future__ import annotations
 
+import logging
 import math
 
 import cv2
 import numpy as np
 
 from vision.detectors.base import Detection
+
+logger = logging.getLogger(__name__)
 
 CLASS_NAMES = ["scratch", "pit"]
 # Gris con el que Ultralytics rellena el lienzo al hacer letterbox.
@@ -53,6 +56,35 @@ def defect_length(defect_type: str, width: int, height: int) -> float:
     return float(max(width, height))
 
 
+def model_input_size(session, configured: int) -> int:
+    """Lado del lienzo de entrada: el que fija el modelo ONNX o, si es dinamico, el configurado.
+
+    `scripts/train_yolo.py --imgsz N` exporta un modelo de entrada fija N x N, pero el
+    detector usaba siempre VISION_ONNX_INPUT_SIZE (640 por defecto): con un modelo de
+    1024, cada /inspect fallaba en onnxruntime por dimensiones invalidas (un 500). Si
+    el modelo declara alto y ancho fijos, mandan esos; un modelo exportado con
+    `dynamic=True` (dimensiones simbolicas) usa el valor configurado.
+    """
+    shape = list(session.get_inputs()[0].shape)
+    dims = shape[2:] if len(shape) == 4 else []
+    if len(dims) == 2 and all(isinstance(d, int) and d > 0 for d in dims):
+        height, width = dims
+        if height != width:
+            raise ValueError(
+                f"El modelo ONNX espera una entrada de {width}x{height}; "
+                "el letterbox solo admite entradas cuadradas"
+            )
+        if height != configured:
+            logger.warning(
+                "VISION_ONNX_INPUT_SIZE=%d no coincide con la entrada del modelo (%d): se usa %d",
+                configured,
+                height,
+                height,
+            )
+        return height
+    return configured
+
+
 class OnnxYoloDetector:
     name = "onnx"
 
@@ -69,7 +101,7 @@ class OnnxYoloDetector:
 
         self.session = ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name
-        self.input_size = input_size
+        self.input_size = model_input_size(self.session, input_size)
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
         self.major_area_px = major_area_px

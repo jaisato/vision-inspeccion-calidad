@@ -2,7 +2,12 @@ import numpy as np
 import pytest
 
 from vision.config import Settings
-from vision.detectors.onnx_yolo import LETTERBOX_FILL, OnnxYoloDetector, letterbox
+from vision.detectors.onnx_yolo import (
+    LETTERBOX_FILL,
+    OnnxYoloDetector,
+    letterbox,
+    model_input_size,
+)
 from vision.service import build_detector
 
 
@@ -90,6 +95,7 @@ def test_build_detector_pasa_el_umbral_de_largo_al_backend_onnx(monkeypatch):
         def get_inputs(self):
             class _Input:
                 name = "images"
+                shape = [1, 3, 640, 640]
 
             return [_Input()]
 
@@ -146,3 +152,29 @@ def test_las_cajas_de_una_imagen_no_cuadrada_vuelven_a_su_sitio():
         np.zeros((160, 320), dtype=np.uint8)
     )
     assert [(d.defect_type, d.bbox) for d in detections] == [("pit", (150, 70, 20, 20))]
+
+
+class _SessionWithInput:
+    def __init__(self, shape):
+        self._shape = shape
+
+    def get_inputs(self):
+        return [type("Input", (), {"name": "images", "shape": self._shape})()]
+
+
+def test_el_tamano_de_entrada_lo_fija_el_modelo_si_es_estatico(caplog):
+    # train_yolo.py --imgsz 1024 exporta una entrada fija de 1024x1024: con el 640 de
+    # VISION_ONNX_INPUT_SIZE, onnxruntime rechazaba cada inferencia (500 en /inspect).
+    assert model_input_size(_SessionWithInput([1, 3, 1024, 1024]), 640) == 1024
+    assert "no coincide" in caplog.text
+    assert model_input_size(_SessionWithInput([1, 3, 640, 640]), 640) == 640
+
+
+def test_con_entrada_dinamica_se_usa_el_tamano_configurado():
+    assert model_input_size(_SessionWithInput(["batch", 3, "height", "width"]), 800) == 800
+    assert model_input_size(_SessionWithInput([1, 3, None, None]), 640) == 640
+
+
+def test_entrada_fija_no_cuadrada_falla_al_arrancar():
+    with pytest.raises(ValueError, match="cuadradas"):
+        model_input_size(_SessionWithInput([1, 3, 480, 640]), 640)

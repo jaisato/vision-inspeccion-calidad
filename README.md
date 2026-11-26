@@ -87,6 +87,7 @@ VISION_DETECTOR_BACKEND=onnx docker compose up -d
 |---|---|---|
 | `VISION_DETECTOR_BACKEND` | `classic` | `classic` \| `onnx` |
 | `VISION_ONNX_MODEL_PATH` | `models/defectos.onnx` | Modelo exportado |
+| `VISION_ONNX_INPUT_SIZE` | `640` | Lado de entrada del modelo; solo se usa si el ONNX tiene dimensiones dinámicas (con entrada fija, la del propio modelo, p. ej. la de `train_yolo.py --imgsz`) |
 | `VISION_CLASSIC_DIFF_THRESHOLD` | `25` | Sensibilidad del detector clásico |
 | `VISION_CLASSIC_MIN_AREA_PX` | `30` | Área mínima de un candidato |
 | `VISION_MAJOR_AREA_PX` / `VISION_MAJOR_LENGTH_PX` | `400` / `80` | Umbral de defecto grave |
