@@ -14,6 +14,11 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository_owner }}/vision-inspeccion-calidad
 
+# Sin permisos por defecto: build-push declara los suyos y deploy no usa GITHUB_TOKEN.
+# Sin este bloque deploy recibía los permisos por defecto del repositorio en un job que
+# escribe la configuración de WireGuard y la clave SSH de producción en el runner.
+permissions: {}
+
 jobs:
   build-push:
     runs-on: ubuntu-latest
