@@ -19,7 +19,13 @@ services:
         limits: { memory: 1g }
 
   caddy:
-    image: caddy:2.8
+    # 2.11: la 2.8 (v2.8.4) está compilada con Go 1.22.3, de mayo de 2024, y arrastra
+    # los avisos de net/http y crypto/tls publicados desde entonces.
+    image: caddy:2.11
+    environment:
+      # El Caddyfile emite el certificado interno para esta IP y la usa como SNI por
+      # defecto: los clientes llegan a https://<IP de la VPN>, sin nombre de host.
+      VPN_BIND_IP: ${VPN_BIND_IP:?definir con la IP de la interfaz WireGuard}
     ports:
       - "${VPN_BIND_IP:?definir con la IP de la interfaz WireGuard}:443:443"
       - "${VPN_BIND_IP:?definir con la IP de la interfaz WireGuard}:80:80"
